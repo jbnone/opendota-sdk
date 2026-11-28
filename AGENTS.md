@@ -61,6 +61,9 @@ Implemented today:
   by the `BenchmarkMetric` enum — the third per-key endpoint, with no cross-domain join (§6.5)
 - four relationship methods, `Hero.get_stats()`, `Hero.get_item_popularity()`,
   `Hero.get_matchups()`, and `Hero.get_benchmarks()`, resolved through an ambient client (§6.2)
+- `Item.get_components()`, the first relationship method on a model other than `Hero`: it resolves
+  `Item.components` names to `Item` objects through the ambient client and the cached item
+  constants, with no new fetch, cache, or lock (§5.5)
 - `OpenDotaAsyncClient.clear_live_data()`, the explicit way to drop cached live data (§2.3)
 - typed `Item`, `Hero`, `HeroStats`, `HeroItemPopularity`, `HeroMatchups`, and `HeroBenchmarks`
   models
@@ -75,7 +78,7 @@ Planned but not implemented yet:
 - match domain objects
 - service-per-resource architecture
 - session container abstraction
-- relationship navigation beyond the four hand-written `Hero` methods — no descriptor, query,
+- relationship navigation beyond the four hand-written `Hero` methods and `Item.get_components()` — no descriptor, query,
   or resource-graph machinery exists, and none should be added speculatively (§6.2, §11)
 
 When writing code or instructions, be explicit about whether something is **current** or **target architecture**.
@@ -308,6 +311,20 @@ heroes did not:
 
 `test_item_name.py` fails, naming the member to add, when the fixture gains an item. Do not shorten
 or build the enum from the API at runtime, for the reasons in §11.
+
+### 5.5 Item Components
+
+`Item.components` stays `list[str]` of internal names. `Item.get_components()` is the join: a
+one-line delegation through the ambient client (§6.2) to the private
+`OpenDotaAsyncClient._get_item_components(item=...)`, which awaits the cached `get_items()` and
+reads `_items_by_name`. It adds no fetch, cache, or lock; the item constants are already
+single-flighted (§2.3).
+
+- returns `list[Item]` in `components` order, `[]` when there are none
+- empty names (live data leaks `""`) are skipped silently; a name absent from the constants is
+  dropped with **one WARNING per call** and stays visible in `Item.components`
+- not a reverse lookup: the constants carry no "builds into" data, and no recursion
+- tests: `test_item_components.py`
 
 ---
 
@@ -559,6 +576,7 @@ If future work introduces:
 - `MatchService`
 - `HeroService`
 - further domain objects that own async relationship methods, beyond the four on `Hero` (§6.2–§6.5)
+  and `Item.get_components()` (§5.5)
 
 then that work should be introduced deliberately, with tests and updated docs, rather than implied by the instructions file alone.
 
