@@ -584,6 +584,44 @@ class OpenDotaAsyncClient:
             return self._items_by_id.get(item_id)
         return self._items_by_name.get(item_name)
 
+    async def _get_item_components(self, *, item: Item) -> list[Item]:
+        """Resolve an item's component names to `Item` objects, in `components` order.
+
+        Awaits the cached `get_items()` and reads the `_items_by_name` index, so it
+        never fetches on its own. Empty names are skipped; names missing from the
+        constants are left out and reported in one WARNING.
+
+        Args:
+            item: The item whose recipe parts to resolve.
+
+        Returns:
+            The component items, or `[]` if the item has none.
+
+        Raises:
+            OpenDotaError: If the underlying `get_items()` fetch fails.
+        """
+        await self.get_items()
+        resolved: list[Item] = []
+        unresolved: list[str] = []
+        for name in item.components:
+            if not name:
+                continue
+            component = self._items_by_name.get(name)
+            if component is None:
+                unresolved.append(name)
+            else:
+                resolved.append(component)
+        if unresolved:
+            missing = sorted(set(unresolved))
+            logger.warning(
+                "Item %s references %d component(s) missing from /constants/items "
+                "(%s); leaving them out",
+                item.name,
+                len(missing),
+                ", ".join(missing),
+            )
+        return resolved
+
     @staticmethod
     def _log_uncached(what: str, hero_id: int) -> None:
         """Note that a fetch finished after `clear_live_data()` and was not cached."""

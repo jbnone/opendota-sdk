@@ -201,6 +201,23 @@ class Item:
         """
         return dict(self.raw)
 
+    async def get_components(self) -> list["Item"]:
+        """Resolve the items this one is built from to `Item` objects, via the active client.
+
+        Uses the client bound to the current context and its cached item constants, so
+        it never makes a request of its own once `get_items()` has run. Empty names in
+        `components` are skipped. A name missing from the constants is left out and
+        reported in one WARNING; it stays visible in `components`.
+
+        Returns:
+            The component items in `components` order, or `[]` if the item has none.
+
+        Raises:
+            OpenDotaError: If no client is active, i.e. this is called outside
+                `async with OpenDotaAsyncClient()` and without `client.activate()`.
+        """
+        return await active_client()._get_item_components(item=self)
+
 
 @dataclass(frozen=True)
 class HeroTalent:
