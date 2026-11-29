@@ -46,6 +46,21 @@ def test_assembler_normalizes_every_real_item_without_raising(name):
     assert all(isinstance(ability.type, ItemAbilityType) for ability in item.abilities)
 
 
+@pytest.mark.parametrize("name", list(REAL_ITEMS.keys()))
+def test_every_component_resolves_to_a_real_item(name):
+    item = _normalize(name)
+
+    assert "" not in item.components
+    assert all(component in REAL_ITEMS for component in item.components)
+
+
+def test_pipe_components_drop_the_empty_entry_but_raw_keeps_it():
+    pipe = _normalize("pipe")
+
+    assert pipe.components == ["ring_of_tarrasque", "cloak", "shawl"]
+    assert pipe.raw["components"][-1] == ""
+
+
 def test_assembler_real_data_spot_checks():
     blink = _normalize("blink")
     assert blink.id == 1

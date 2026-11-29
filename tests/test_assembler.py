@@ -489,8 +489,9 @@ def test_normalize_target_types_variants(value, expected, assembler):
         (None, []),
         (["blink", None, "reaver"], ["blink", "reaver"]),
         # Real items (pipe, urn_of_shadows, hydras_breath) have a literal "" entry;
-        # only None is filtered, "" passes through as documented current behavior.
-        (["ring_of_tarrasque", "cloak", ""], ["ring_of_tarrasque", "cloak", ""]),
+        # it names no item, so blank and whitespace-only entries are dropped.
+        (["ring_of_tarrasque", "cloak", ""], ["ring_of_tarrasque", "cloak"]),
+        (["cloak", "  ", ""], ["cloak"]),
     ],
 )
 def test_normalize_components_variants(value, expected, assembler):
