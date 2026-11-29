@@ -748,4 +748,8 @@ class Assembler:
         ]
 
     def _normalize_components(self, value: Any) -> list[str]:
-        return self._normalize_str_list(value)
+        """Normalize component names, dropping `None` and blank entries.
+
+        OpenDota stores a literal `""` in six items' component lists; it names no item.
+        """
+        return [name for name in self._normalize_str_list(value) if name.strip()]
