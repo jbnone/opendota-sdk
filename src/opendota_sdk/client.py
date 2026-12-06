@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from types import TracebackType
 from typing import Any, Self, overload
@@ -23,6 +24,11 @@ from opendota_sdk.models import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _display_key(text: str) -> str:
+    """Fold a hero display name to the key `find_hero()` matches on."""
+    return re.sub(r"[^a-z0-9]+", "", text.casefold())
 
 
 class OpenDotaAsyncClient:
@@ -97,6 +103,7 @@ class OpenDotaAsyncClient:
         self._heroes_cache: list[Hero] | None = None
         self._heroes_by_id: dict[int, Hero] = {}
         self._heroes_by_name: dict[str, Hero] = {}
+        self._heroes_by_localized_name: dict[str, Hero] = {}
         self._heroes_lock = asyncio.Lock()
 
         self._items_cache: list[Item] | None = None
@@ -224,6 +231,9 @@ class OpenDotaAsyncClient:
                     )
                     self._heroes_by_id = {hero.id: hero for hero in heroes}
                     self._heroes_by_name = {hero.name: hero for hero in heroes}
+                    self._heroes_by_localized_name = {
+                        _display_key(hero.localized_name): hero for hero in heroes
+                    }
                     self._heroes_cache = heroes
                     logger.debug(
                         "Loaded %d heroes from 5 payloads in %.2fs; cached on client",
@@ -273,6 +283,27 @@ class OpenDotaAsyncClient:
         if hero_id is not None:
             return self._heroes_by_id.get(hero_id)
         return self._heroes_by_name.get(hero_name)
+
+    async def find_hero(self, localized_name: str) -> Hero | None:
+        """Look up a hero by the display name a person sees or types.
+
+        Matching is exact on the normalized name: case, spaces, hyphens, apostrophes and
+        any other punctuation are ignored, so `"anti mage"`, `"Anti-Mage"` and
+        `"ANTIMAGE"` find the same hero, as does `"natures prophet"` for Nature's
+        Prophet. There is no fuzzy or partial matching. Populates the hero cache via
+        `get_heroes()` if needed; nothing else is fetched.
+
+        Args:
+            localized_name: The hero's display name, such as `"Anti-Mage"`.
+
+        Returns:
+            The matching hero, or `None` if no hero's display name matches.
+
+        Raises:
+            OpenDotaError: If the underlying `get_heroes()` fetch fails.
+        """
+        await self.get_heroes()
+        return self._heroes_by_localized_name.get(_display_key(localized_name))
 
     async def get_hero_stats(self) -> list[HeroStats]:
         """Fetch live pick/win statistics for every hero, cached per client.
