@@ -257,6 +257,64 @@ async def test_get_hero_accepts_an_internal_name_string_positionally():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query", ["Anti-Mage", "anti-mage", "  ANTI MAGE ", "antimage", "Anti_Mage"]
+)
+async def test_find_hero_matches_display_name_loosely(query):
+    async with OpenDotaAsyncClient() as client:
+        client._get = AsyncMock(side_effect=_antimage_side_effect())
+
+        hero = await client.find_hero(query)
+
+    assert hero is client._heroes_by_id[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["Anti", "Sniper", ""])
+async def test_find_hero_returns_none_without_exact_match(query):
+    async with OpenDotaAsyncClient() as client:
+        client._get = AsyncMock(side_effect=_antimage_side_effect())
+
+        assert await client.find_hero(query) is None
+
+
+@pytest.mark.asyncio
+async def test_find_hero_ignores_apostrophes():
+    api = [
+        {
+            "id": 53,
+            "name": "npc_dota_hero_furion",
+            "localized_name": "Nature's Prophet",
+            "primary_attr": "int",
+            "attack_type": "Ranged",
+            "roles": ["Carry"],
+        }
+    ]
+    async with OpenDotaAsyncClient() as client:
+        client._get = AsyncMock(side_effect=[api, {"53": {}}, {}, {}, {}])
+
+        hero = await client.find_hero("natures prophet")
+
+    assert hero is not None
+    assert hero.id == 53
+
+
+@pytest.mark.asyncio
+async def test_find_hero_shares_the_heroes_cache_under_gather():
+    async with OpenDotaAsyncClient() as client:
+        client._get = AsyncMock(side_effect=_antimage_side_effect())
+
+        found = await asyncio.gather(
+            client.find_hero("Anti-Mage"),
+            client.find_hero("antimage"),
+            client.get_hero(hero_id=1),
+        )
+
+    assert client._get.await_count == 5
+    assert found[0] is found[1] is found[2]
+
+
+@pytest.mark.asyncio
 async def test_get_hero_not_found_returns_none():
     async with OpenDotaAsyncClient() as client:
         client._get = AsyncMock(side_effect=_antimage_side_effect())

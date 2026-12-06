@@ -50,7 +50,8 @@ Rules:
 Implemented today:
 
 - item constants flow via `get_items()`, and `get_item()` taking an `ItemName` member positionally (§5.4)
-- hero list flow via `get_heroes()` returning typed `Hero` models
+- hero list flow via `get_heroes()` returning typed `Hero` models, and `find_hero()` looking one up
+  by display name (§6.1)
 - hero statistics flow via `get_hero_stats()` (every hero) and `Hero.get_stats()` (one hero),
   returning typed `HeroStats` models, each carrying its resolved `Hero` (`HeroStats.hero`, §6.2)
 - hero item popularity via `Hero.get_item_popularity()` returning `HeroItemPopularity`, with every
@@ -371,6 +372,12 @@ Current shape:
   `get_item()` carry `@overload`s: an enum member passed positionally is typed `Hero`/`Item`,
   while a plain string or `hero_id`/`item_id` stays `| None`. Runtime behavior is the same;
   `tests/test_lookup_typing.py` pins the types with `assert_type`, checked by `ty check`
+
+`find_hero(localized_name)` is the lookup for free-form user text: it matches `Hero.localized_name`
+exactly after folding case and dropping every non-alphanumeric character (`"anti mage"`,
+`"Natures Prophet"`), through `_heroes_by_localized_name`, built beside the other two indices under
+the same lock. It returns `None` for no match; no fuzzy matching, aliases, new fetch, or cache, and
+`get_hero()`'s signature and overloads are untouched. Cache hits log nothing (§10.6).
 
 Implications:
 
