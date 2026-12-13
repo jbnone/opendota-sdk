@@ -92,14 +92,14 @@ def test_make_heroes_real_data_spot_checks():
     assert [a.name for a in antimage.innate_abilities] == ["antimage_persectur"]
 
     # Talent titles resolve through /constants/abilities, not just a humanized slug.
-    hp_regen_talent = next(
-        t for t in antimage.talents if t.name == "special_bonus_hp_regen_3"
+    magic_resist_talent = next(
+        t for t in antimage.talents if t.name == "special_bonus_unique_antimage_4"
     )
-    assert hp_regen_talent.title == "+3 Health Regen"
+    assert magic_resist_talent.title == "+10% Counterspell Magic Resistance"
 
     # Innate-ability cardinality varies per hero (§6): some heroes have none at all.
-    tidehunter = HEROES_BY_NAME["npc_dota_hero_tidehunter"]
-    assert tidehunter.innate_abilities == []
+    ringmaster = HEROES_BY_NAME["npc_dota_hero_ringmaster"]
+    assert ringmaster.innate_abilities == []
 
 
 def test_make_heroes_observed_enum_values_match_known_real_data_universe():
