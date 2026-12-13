@@ -20,6 +20,7 @@ from opendota_sdk.enums import (
     HeroRole,
     HeroSkillBracket,
     ItemName,
+    PlayerMedal,
 )
 from opendota_sdk.models import (
     AbilityBehavior,
@@ -43,6 +44,9 @@ from opendota_sdk.models import (
     ItemQuality,
     ItemTargetTeam,
     ItemTargetType,
+    Player,
+    PlayerAlias,
+    PlayerRank,
     PopularItem,
 )
 
@@ -81,6 +85,10 @@ __all__ = [
     "OpenDotaAsyncClient",
     "OpenDotaClientConfig",
     "OpenDotaError",
+    "Player",
+    "PlayerAlias",
+    "PlayerMedal",
+    "PlayerRank",
     "PopularItem",
     "RateLimitError",
     "ResponseDecodeError",

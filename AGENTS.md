@@ -65,6 +65,9 @@ Implemented today:
 - `Item.get_components()`, a fifth relationship method and the first on a model other than `Hero`:
   it resolves `Item.components` names to `Item` objects through the ambient client and the cached
   item constants, with no new fetch, cache, or lock (§5.5)
+- `OpenDotaAsyncClient.get_player()` returning a typed `Player` (profile, `PlayerRank` medal and
+  stars, leaderboard rank, estimated MMR, aliases) — the first slice of the players domain,
+  one endpoint and nothing else (§6.6)
 - `OpenDotaAsyncClient.clear_live_data()`, the explicit way to drop cached live data (§2.3)
 - typed `Item`, `Hero`, `HeroStats`, `HeroItemPopularity`, `HeroMatchups`, and `HeroBenchmarks`
   models
@@ -75,7 +78,8 @@ Implemented today:
 
 Planned but not implemented yet:
 
-- player domain objects
+- player domain objects beyond the profile lookup `get_player()` (every other `/players/*`
+  endpoint, `/search`)
 - match domain objects
 - service-per-resource architecture
 - session container abstraction
@@ -198,7 +202,9 @@ Public exports should be limited to stable, user-facing types such as:
   (`HeroSkillBracket` is exported because `HeroBracketStats.bracket` hands it to callers), and
   `HeroName`, which callers pass to `get_hero()` (§6.1), `ItemName`, which callers pass to
   `get_item()` (§5.4), `HeroBenchmarks` (with `HeroBenchmark` and
-  `BenchmarkPoint`), and `BenchmarkMetric`, which callers pass to `HeroBenchmarks.get()` (§6.5)
+  `BenchmarkPoint`), and `BenchmarkMetric`, which callers pass to `HeroBenchmarks.get()` (§6.5),
+  and `Player` (with `PlayerRank`, `PlayerAlias`, and the `PlayerMedal` enum `PlayerRank.medal`
+  hands to callers) (§6.6)
 
 The ambient-client helpers in `_context.py` are **not** exported: `active_client()`, `bind_client()`,
 and `unbind_client()` are internal. Users reach them through `async with client` or
@@ -242,7 +248,7 @@ src/opendota_sdk/
 ├── assembler.py         # Item, hero, hero-stats, item-popularity, and matchups normalization
 ├── client.py            # OpenDotaAsyncClient (owns all raw fetching and caching)
 ├── enums.py             # Hero-related enums, shared enum types, `HeroName` and `ItemName` for lookups
-├── models.py            # Typed Item, Hero, HeroStats, HeroItemPopularity, HeroMatchups models, item enums
+├── models.py            # Typed Item, Hero, HeroStats, HeroItemPopularity, HeroMatchups, Player models, item enums
 ├── py.typed             # PEP 561 marker; the package ships as typed
 └── http/
     ├── _auth.py         # API key as `Authorization: Bearer`, the only header OpenDota reads
@@ -572,6 +578,40 @@ Shape and decisions, copied by hand from §6.4:
 - tests: `test_benchmarks.py` covers assembler, recorded payloads for heroes 1, 74 and the unknown
   hero 99999 in `tests/fixtures/opendota_api/`, client caching, the relationship method, and logs.
 
+### 6.6 Players
+
+`GET /players/{account_id}` returns `{profile, rank_tier, leaderboard_rank, computed_mmr,
+computed_mmr_turbo, aliases}`. Verified live (three payloads recorded in
+`tests/fixtures/opendota_api/`) and in OpenDota's source (the route in `svc/api/spec.ts`,
+`getPlayer` in `svc/util/queries.ts`, the rank writer in `svc/mmr.ts`):
+
+- `rank_tier` and `leaderboard_rank` come from OpenDota's own tables, which `svc/mmr.ts` fills
+  from Valve's profile data and only when the value is non-zero. A `null` therefore means
+  "OpenDota holds nothing", not "unranked".
+- `computed_mmr` is OpenDota's estimate from `player_computed_mmr` (the table also has
+  `rd`, `match_id`, and `last_rated_at`). **The code that writes that table was not found**, so
+  no docstring says which players get an estimate. Read the writer before claiming anything.
+- an **unknown account id is HTTP 200** with null name, avatar, profile URL and rank fields and
+  no aliases, so it is not an error; `Player.is_empty` is how callers tell.
+
+Shape and decisions:
+
+- `get_player(account_id)` is **public on the client** (§3.6): it is a lookup that produces an
+  entity, like `get_hero()`, and there is no entity to hang it on yet. It is the SDK's first
+  public method whose argument is not a hero or item.
+- `Player`, `PlayerRank(medal, stars)` and `PlayerAlias(persona_name, since)` are frozen.
+  `PlayerMedal` (`enums.py`) has the same values as `HeroSkillBracket` but is a separate type:
+  one describes a person's medal, the other a statistics bracket.
+- `Assembler.normalize_player()` decodes `rank_tier` (tens digit medal, units digit stars),
+  parses timestamps to timezone-aware `datetime`, and keeps `null` as `None`. A non-null value it
+  cannot decode (unknown medal, bad timestamp, non-numeric MMR) raises `OpenDotaError`.
+  `computed_mmr_turbo` is kept on `raw` only.
+- **no join, no cache, no lock.** A cache keyed by account id would grow without bound for a
+  caller serving many users, unlike the per-hero keys of §6.3–§6.5, and one request per call
+  needs no single-flight. Each call is one request and logs one DEBUG line. This is not
+  a third copy of the per-key skeleton, so §7's extraction question is unaffected.
+- tests: `test_player.py` (assembler, recorded payloads, client, logs).
+
 ---
 
 ## 7. Future Architecture Direction
@@ -755,6 +795,8 @@ Existing coverage includes:
   plus the same for hero benchmarks, with the `BenchmarkMetric` completeness check
   (`test_benchmarks.py`),
   plus a regression sweep over recorded real payloads (`test_matchups_fixture.py`)
+- players: `rank_tier` decoding, null handling, malformed-payload errors, recorded payloads
+  including the unknown id, `get_player()` not caching, and its DEBUG line (`test_player.py`)
 - item components: `Item.get_components()` resolution, empty and missing names with `caplog`,
   no extra fetch under `gather`, the unbound-client error, and delegation
   (`test_item_components.py`)
@@ -829,7 +871,8 @@ Ask:
 - if a model is meant to represent static game data, consider immutability deliberately, but do not change mutability casually without checking current usage
 - `Item`, `Hero`, `ItemAbility`, `HeroAbility`, `HeroTalent`, `HeroStats`, `HeroBracketStats`,
   `HeroItemPopularity`, `PopularItem`, `HeroMatchups`, `HeroMatchup`, `HeroBenchmarks`,
-  `HeroBenchmark`, `BenchmarkPoint`, and `Attribute` are all `frozen=True` — a
+  `HeroBenchmark`, `BenchmarkPoint`, `Player`, `PlayerRank`, `PlayerAlias`, and `Attribute` are all
+  `frozen=True` — a
   deliberate decision (nothing in the codebase mutated a constructed instance, verified before freezing).
   Note this only blocks reassigning a field; it does not make nested `list`/`dict` fields (e.g. `raw`,
   `abilities`) immutable, and `hash()` on these models will raise since they hold unhashable list fields.
@@ -924,7 +967,8 @@ When editing this project, do not introduce instruction drift in these areas:
   domain's actual usage, not resurrected from that shape
 - do not reintroduce a `ConstantsRegistry`/`constants.py`-style raw-cache layer without a concrete
   need — it was removed for being a redundant cache with no consumer beyond the client itself
-- do not claim player or match domain objects exist until they do
+- do not claim match domain objects exist until they do, and do not describe the players domain
+  as more than `get_player()` and its models (§6.6)
 - do not re-add `Assembler.list_heroes()` for symmetry with `list_items()`/`list_hero_stats()`. It was
   removed because it could not do its job: it dropped `abilities_by_name`, so every hero it built got
   ability *stubs* (`"antimage_blink"` → `"Antimage Blink"`, no description, behaviors, mana cost, or
@@ -1040,8 +1084,8 @@ If the implementation changes materially, update this file in the same work.
 4. Introduce new domain entities only when their owning fetch, enrichment, and model path is clear.
 5. `/itemPopularity` (§6.3), `/matchups` (§6.4), and `/benchmarks` (§6.5) are done. `/durations`
    was declined (#92); `/benchmarks`' `bracket`/`role` filters are a possible follow-up. Any
-   further hero-scoped endpoint is hand-rolled per §7; `/players` waits for the
-   players domain (§12.1); whether to
+   further hero-scoped endpoint is hand-rolled per §7; `/heroes/{id}/players` waits for the
+   players domain (§12.1), whose first slice is `get_player()` (§6.6); whether to
    extract the per-key caching is a separate decision (§7).
 6. `README.md` has badges, a one-line description, the install line, and a link out to
    the docs site, and the `async with` quickstart with sample output (#97). It is also the
@@ -1064,7 +1108,7 @@ data they would otherwise fetch and join by hand.
 
 The universe of endpoints is OpenDota's OpenAPI spec at `https://api.opendota.com/api`: 55
 paths in October 2026. The SDK covers `/heroes`, `/heroStats`, `/heroes/{id}/itemPopularity`,
-`/heroes/{id}/matchups`, `/benchmarks`, and the five `/constants/*` files the hero and item flows join.
+`/heroes/{id}/matchups`, `/benchmarks`, `/players/{account_id}`, and the five `/constants/*` files the hero and item flows join.
 
 **Model what you return.** A proposal never hands callers bare ids for an entity the SDK
 does not model: `/heroes/{id}/players` returns player account ids, so `Hero.get_players()`
@@ -1125,7 +1169,7 @@ Not technical work for the groomer: dependency bumps (Renovate owns them), chang
 only as consumer-driven proposals, never as decided work:
 
 - the next domain after heroes: players (`/players/*`, 14 read endpoints, plus
-  `/heroes/{id}/players`) or matches (`/matches/{id}`, `/publicMatches`, `/parsedMatches`,
+  `/heroes/{id}/players`; `GET /players/{account_id}` is done, §6.6) or matches (`/matches/{id}`, `/publicMatches`, `/parsedMatches`,
   `/heroes/{id}/matches`). Each brings a new domain model, so the first issue in either
   designs that model (§10.1) rather than adding an endpoint to `Hero`
 - the domain-oriented long tail: `/search`, `/findMatches`, `/scenarios/*`,

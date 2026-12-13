@@ -1,4 +1,4 @@
-"""Typed domain models for items, heroes, hero statistics, and hero item popularity.
+"""Typed domain models for items, heroes, hero statistics, hero data, and players.
 
 Every model here is a frozen dataclass assembled by the SDK from one or more OpenDota
 payloads. Callers receive these instead of raw dictionaries; the original payload is
@@ -8,6 +8,7 @@ retained on `raw` for the top-level models (`Item`, `Hero`, `HeroStats`,
 
 import math
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from typing import Any
 
@@ -19,6 +20,7 @@ from opendota_sdk.enums import (
     HeroPrimaryAttribute,
     HeroRole,
     HeroSkillBracket,
+    PlayerMedal,
 )
 
 
@@ -779,3 +781,100 @@ class Hero:
             A shallow copy of `raw`, safe to mutate.
         """
         return dict(self.raw)
+
+
+@dataclass(frozen=True)
+class PlayerRank:
+    """A player's ranked medal, decoded from OpenDota's integer `rank_tier`.
+
+    OpenDota encodes the medal in the tens digit and the stars in the units digit, so
+    `rank_tier` 53 is Legend with three stars. Immortal (80) carries no stars; the
+    player's place on the leaderboard is `Player.leaderboard_rank`.
+
+    Attributes:
+        medal: The medal.
+        stars: The star count, the units digit of `rank_tier`.
+    """
+
+    medal: PlayerMedal
+    stars: int
+
+
+@dataclass(frozen=True)
+class PlayerAlias:
+    """A persona name a player has used.
+
+    Attributes:
+        persona_name: The Steam persona name.
+        since: When OpenDota first recorded the name, or `None` if it gave no time.
+    """
+
+    persona_name: str
+    since: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Player:
+    """A player's profile and rank, from `GET /players/{account_id}`.
+
+    `rank` and `leaderboard_rank` are what OpenDota last stored for the player; `None`
+    means OpenDota holds no value, not that the player is unranked. `estimated_mmr` is
+    OpenDota's own computed estimate from its `player_computed_mmr` table, not Valve's
+    MMR, and this SDK makes no claim about which players have one. The turbo estimate
+    (`computed_mmr_turbo`) is available on `raw` only.
+
+    OpenDota answers an unknown account id with HTTP 200 and an empty profile, so
+    `get_player()` returns a `Player` for it too; check `is_empty`.
+
+    Attributes:
+        account_id: The account id the player was fetched for.
+        persona_name: Steam persona name, or `None`.
+        name: The name OpenDota lists for notable players, or `None`.
+        avatar_url: Steam avatar URL, or `None`.
+        profile_url: Steam profile URL, or `None`.
+        steam_id: The 64-bit Steam id as a string, or `None`.
+        is_plus: Whether the player has Dota Plus.
+        last_login: When the player last logged in to OpenDota, or `None`.
+        country_code: Two-letter country code, or `None`.
+        rank: The ranked medal, or `None` when OpenDota has none.
+        leaderboard_rank: Place on the Immortal leaderboard, or `None`.
+        estimated_mmr: OpenDota's estimated MMR, or `None`.
+        aliases: Persona names the player has used, in the order OpenDota returned them.
+        raw: The original payload.
+    """
+
+    account_id: int
+    persona_name: str | None = None
+    name: str | None = None
+    avatar_url: str | None = None
+    profile_url: str | None = None
+    steam_id: str | None = None
+    is_plus: bool = False
+    last_login: datetime | None = None
+    country_code: str | None = None
+    rank: PlayerRank | None = None
+    leaderboard_rank: int | None = None
+    estimated_mmr: float | None = None
+    aliases: list[PlayerAlias] = field(default_factory=list)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether OpenDota knows nothing about this account.
+
+        An unknown id comes back as HTTP 200 with no name, avatar, profile URL, rank,
+        MMR, or aliases. This is the way to tell that nothing came back.
+
+        Returns:
+            `True` when none of those fields hold a value.
+        """
+        return not (
+            self.persona_name
+            or self.name
+            or self.avatar_url
+            or self.profile_url
+            or self.rank
+            or self.leaderboard_rank is not None
+            or self.estimated_mmr is not None
+            or self.aliases
+        )
