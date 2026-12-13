@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from enum import Enum
 from typing import Any, TypeVar
 
@@ -13,6 +14,7 @@ from opendota_sdk.enums import (
     HeroPrimaryAttribute,
     HeroRole,
     HeroSkillBracket,
+    PlayerMedal,
 )
 from opendota_sdk.models import (
     AbilityBehavior,
@@ -36,10 +38,14 @@ from opendota_sdk.models import (
     ItemQuality,
     ItemTargetTeam,
     ItemTargetType,
+    Player,
+    PlayerAlias,
+    PlayerRank,
     PopularItem,
 )
 
 E = TypeVar("E", bound=Enum)
+N = TypeVar("N", int, float)
 
 logger = logging.getLogger(__name__)
 
@@ -534,6 +540,131 @@ class Assembler:
             )
 
         return HeroBenchmarks(hero_id=hero_id, metrics=metrics, raw=dict(raw))
+
+    def normalize_player(self, raw: Any, *, account_id: int) -> Player:
+        """Build a Player model from a `/players/{account_id}` payload.
+
+        A `null` stays `None`, never zero or an empty string. `rank_tier` is decoded into
+        a `PlayerRank`. An unknown account id (a profile with no name and every rank
+        field `null`) is a valid payload and yields an empty `Player`.
+
+        Args:
+            raw: The `/players/{account_id}` payload.
+            account_id: The account id the payload was fetched for.
+
+        Returns:
+            The assembled player.
+
+        Raises:
+            OpenDotaError: If the payload is not an object with a `profile` object, a
+                non-null `rank_tier` does not decode to a known medal, or a non-null
+                timestamp or number is unusable.
+        """
+        profile = raw.get("profile") if isinstance(raw, dict) else None
+        if not isinstance(profile, dict):
+            raise OpenDotaError(
+                f"Cannot build Player {account_id}: expected an object with a "
+                f"'profile' object, got {type(raw).__name__}"
+            )
+
+        rank = self._normalize_player_rank(raw.get("rank_tier"), account_id)
+        leaderboard_rank = self._require_nullable(
+            self._normalize_int(raw.get("leaderboard_rank")),
+            raw.get("leaderboard_rank"),
+            "leaderboard_rank",
+            account_id,
+        )
+        estimated_mmr = self._require_nullable(
+            self._normalize_float(raw.get("computed_mmr")),
+            raw.get("computed_mmr"),
+            "computed_mmr",
+            account_id,
+        )
+
+        aliases_raw = raw.get("aliases")
+        if aliases_raw is None:
+            aliases_raw = []
+        if not isinstance(aliases_raw, list):
+            raise OpenDotaError(
+                f"Cannot build Player {account_id}: 'aliases' is "
+                f"{type(aliases_raw).__name__}, expected a list"
+            )
+        aliases: list[PlayerAlias] = []
+        for entry in aliases_raw:
+            persona_name = entry.get("personaname") if isinstance(entry, dict) else None
+            if not isinstance(persona_name, str):
+                raise OpenDotaError(
+                    f"Cannot build Player {account_id}: unusable alias: {entry!r}"
+                )
+            aliases.append(
+                PlayerAlias(
+                    persona_name=persona_name,
+                    since=self._normalize_timestamp(
+                        entry.get("name_since"), "name_since", account_id
+                    ),
+                )
+            )
+
+        return Player(
+            account_id=account_id,
+            persona_name=self._normalize_str(profile.get("personaname")),
+            name=self._normalize_str(profile.get("name")),
+            avatar_url=self._normalize_str(profile.get("avatar")),
+            profile_url=self._normalize_str(profile.get("profileurl")),
+            steam_id=self._normalize_str(profile.get("steamid")),
+            is_plus=bool(self._normalize_bool(profile.get("plus"), False)),
+            last_login=self._normalize_timestamp(
+                profile.get("last_login"), "last_login", account_id
+            ),
+            country_code=self._normalize_str(profile.get("loccountrycode")),
+            rank=rank,
+            leaderboard_rank=leaderboard_rank,
+            estimated_mmr=estimated_mmr,
+            aliases=aliases,
+            raw=dict(raw),
+        )
+
+    def _normalize_player_rank(self, value: Any, account_id: int) -> PlayerRank | None:
+        """Decode `rank_tier` (tens digit medal, units digit stars); `None` for null."""
+        if value is None:
+            return None
+        tier = self._normalize_int(value)
+        medal = self._normalize_enum(tier // 10, PlayerMedal) if tier else None
+        if tier is None or medal is None:
+            raise OpenDotaError(
+                f"Cannot build Player {account_id}: 'rank_tier' {value!r} is not a "
+                "known medal"
+            )
+        return PlayerRank(medal=medal, stars=tier % 10)
+
+    def _normalize_timestamp(
+        self, value: Any, key: str, account_id: int
+    ) -> datetime | None:
+        """Parse an ISO 8601 timestamp; `None` for null, an error for anything else."""
+        if value is None:
+            return None
+        parsed: datetime | None = None
+        if isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(value)
+            except ValueError:
+                parsed = None
+        if parsed is None:
+            raise OpenDotaError(
+                f"Cannot build Player {account_id}: {key!r} is not a timestamp: "
+                f"{value!r}"
+            )
+        return parsed
+
+    def _require_nullable(
+        self, normalized: N | None, original: Any, key: str, account_id: int
+    ) -> N | None:
+        """Pass a normalized value through, but reject one that failed to parse."""
+        if normalized is None and original is not None:
+            raise OpenDotaError(
+                f"Cannot build Player {account_id}: {key!r} is not usable: {original!r}"
+            )
+        return normalized
 
     def _normalize_brackets(self, raw: dict[str, Any]) -> list[HeroBracketStats]:
         """Fold the flat `{bracket}_pick`/`{bracket}_win` keys into typed entries."""

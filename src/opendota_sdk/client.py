@@ -21,6 +21,7 @@ from opendota_sdk.models import (
     HeroMatchups,
     HeroStats,
     Item,
+    Player,
 )
 
 logger = logging.getLogger(__name__)
@@ -541,6 +542,36 @@ class OpenDotaAsyncClient:
                 )
 
         return cached
+
+    async def get_player(self, account_id: int) -> Player:
+        """Look up a player's profile, rank medal, and estimated MMR by account id.
+
+        Fetches `/players/{account_id}` once per call. Nothing is cached: a cache keyed
+        by account id would grow without bound for a caller serving many users, and one
+        request per call needs no single-flight. Each call counts against OpenDota's
+        rate limits. See `Player` for what the fields mean.
+
+        Args:
+            account_id: The player's account id (the 32-bit Dota friend id).
+
+        Returns:
+            The player. OpenDota answers an unknown account id with HTTP 200 and an empty
+            profile rather than an error, so check `Player.is_empty`.
+
+        Raises:
+            OpenDotaError: If the request fails or the payload is malformed.
+        """
+        started = time.perf_counter()
+        raw = await self._get(f"/players/{account_id}")
+        player = self._assembler.normalize_player(raw, account_id=account_id)
+        logger.debug(
+            "Loaded player %d (%d aliases, ranked: %s) in %.2fs; not cached",
+            account_id,
+            len(player.aliases),
+            player.rank is not None,
+            time.perf_counter() - started,
+        )
+        return player
 
     async def get_items(self) -> list[Item]:
         """Fetch every item as a typed `Item`, cached per client.

@@ -22,6 +22,23 @@ class HeroSkillBracket(IntEnum):
     IMMORTAL = 8
 
 
+class PlayerMedal(IntEnum):
+    """A player's ranked medal, decoded from the tens digit of OpenDota's `rank_tier`.
+
+    The values match `HeroSkillBracket`, but this enum describes a person's medal, not
+    a statistics bracket, so the two stay separate types.
+    """
+
+    HERALD = 1
+    GUARDIAN = 2
+    CRUSADER = 3
+    ARCHON = 4
+    LEGEND = 5
+    ANCIENT = 6
+    DIVINE = 7
+    IMMORTAL = 8
+
+
 class HeroRole(StrEnum):
     """A hero's suggested in-game role(s), as classified by dotaconstants."""
 
