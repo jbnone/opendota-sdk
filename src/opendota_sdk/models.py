@@ -878,3 +878,135 @@ class Player:
             or self.estimated_mmr is not None
             or self.aliases
         )
+
+    async def get_heroes(self) -> "PlayerHeroes":
+        """Fetch the heroes this player has played, via the active client.
+
+        Uses the client bound to the current context. Nothing is cached, like
+        `get_player()`: every call is one request, plus the hero constants, which the
+        client fetches once.
+
+        Returns:
+            The player's hero record, with every hero id resolved to a `Hero`.
+
+        Raises:
+            OpenDotaError: If no client is active, i.e. this is called outside
+                `async with OpenDotaAsyncClient()` and without `client.activate()`.
+        """
+        return await active_client()._get_player_heroes(account_id=self.account_id)
+
+
+@dataclass(frozen=True)
+class PlayerHero:
+    """One hero's record for one player, from `GET /players/{account_id}/heroes`.
+
+    `games` and `wins` count matches where the player played the hero. `with_games`
+    counts matches where the hero was on the player's team but played by someone else,
+    `against_games` matches where it was on the other team; in `with_wins` and
+    `against_wins` a win is a win for the player's team. The `with_*` and `against_*`
+    counts read a column OpenDota only sets for some insert paths, so they may undercount
+    matches that were added another way.
+
+    Attributes:
+        hero: The hero.
+        games: Matches the player played this hero.
+        wins: Of those, matches won.
+        with_games: Matches this hero was on the player's team, played by someone else.
+        with_wins: Of those, matches the player's team won.
+        against_games: Matches this hero was on the other team.
+        against_wins: Of those, matches the player's team won.
+        last_played: When the player last played the hero, or `None` if never.
+    """
+
+    hero: Hero
+    games: int
+    wins: int
+    with_games: int = 0
+    with_wins: int = 0
+    against_games: int = 0
+    against_wins: int = 0
+    last_played: datetime | None = None
+
+    @property
+    def win_rate(self) -> float | None:
+        """Wins as a fraction of the games the player played this hero.
+
+        Returns:
+            A value in `[0.0, 1.0]`, or `None` when `games` is zero.
+        """
+        return self.wins / self.games if self.games else None
+
+    @property
+    def with_win_rate(self) -> float | None:
+        """The player's team's win rate with this hero on it, played by someone else.
+
+        Returns:
+            A value in `[0.0, 1.0]`, or `None` when `with_games` is zero.
+        """
+        return self.with_wins / self.with_games if self.with_games else None
+
+    @property
+    def against_win_rate(self) -> float | None:
+        """The player's team's win rate with this hero on the other team.
+
+        Returns:
+            A value in `[0.0, 1.0]`, or `None` when `against_games` is zero.
+        """
+        return self.against_wins / self.against_games if self.against_games else None
+
+
+@dataclass(frozen=True)
+class PlayerHeroes:
+    """A player's record on each hero, from `GET /players/{account_id}/heroes`.
+
+    OpenDota answers with one entry per hero in its constants, every count zero for
+    heroes never seen, and the same all-zero list for unknown, private, or invalid
+    accounts, so an empty result is not an error; check `is_empty`. Heroes with no games
+    as the player, as a teammate, or as an opponent are left out of `heroes` and survive
+    in `raw`.
+
+    Sorted most games first, ties by the hero's localized name.
+
+    Attributes:
+        account_id: The account id the record was fetched for.
+        heroes: One entry per hero with at least one game in any role.
+        raw: The original payload, including every zero-count entry and hero ids that
+            could not be resolved to a `Hero`.
+    """
+
+    account_id: int
+    heroes: list[PlayerHero] = field(default_factory=list)
+    raw: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
+
+    def get(self, hero: "Hero | HeroName | str | int") -> PlayerHero | None:
+        """Look up the record for one hero.
+
+        Args:
+            hero: A `Hero` or an `int` (both matched by `Hero.id`), or a `HeroName`
+                member or internal-name string such as `"npc_dota_hero_antimage"`
+                (matched by `Hero.name`).
+
+        Returns:
+            The entry, or `None` when the player has no games with the hero in any role.
+        """
+        if isinstance(hero, Hero):
+            hero = hero.id
+        for entry in self.heroes:
+            if isinstance(hero, int):
+                if entry.hero.id == hero:
+                    return entry
+            elif entry.hero.name == hero:
+                return entry
+        return None
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether OpenDota holds no games for this account.
+
+        Unknown, private, and never-played accounts all come back as HTTP 200 with every
+        count zero. This is the way to tell that nothing came back.
+
+        Returns:
+            `True` when `heroes` is empty.
+        """
+        return not self.heroes
