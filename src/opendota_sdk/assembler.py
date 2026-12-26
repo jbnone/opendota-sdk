@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, TypeVar
 
@@ -40,6 +40,8 @@ from opendota_sdk.models import (
     ItemTargetType,
     Player,
     PlayerAlias,
+    PlayerHero,
+    PlayerHeroes,
     PlayerRank,
     PopularItem,
 )
@@ -622,6 +624,104 @@ class Assembler:
             estimated_mmr=estimated_mmr,
             aliases=aliases,
             raw=dict(raw),
+        )
+
+    def normalize_player_heroes(
+        self,
+        raw: Any,
+        *,
+        account_id: int,
+        heroes_by_id: Mapping[int, Hero],
+    ) -> PlayerHeroes:
+        """Build a PlayerHeroes model, resolving each hero id to its `Hero`.
+
+        Entries with no games in any role are left out of the list (OpenDota sends one
+        per hero) and kept on `raw`. `last_played` becomes a UTC `datetime`, or `None`
+        for `0`. Sorted most games first, ties by localized name. Hero ids with games
+        but no match in `heroes_by_id` are left out, kept on `raw`, and reported in one
+        warning per payload.
+
+        Args:
+            raw: The `/players/{account_id}/heroes` payload.
+            account_id: The account the payload was fetched for; it is not repeated in it.
+            heroes_by_id: Every known hero, keyed by numeric id.
+
+        Returns:
+            The assembled record.
+
+        Raises:
+            OpenDotaError: If the payload is not a JSON list of objects, or an entry has
+                a missing or non-integer field.
+        """
+        if not isinstance(raw, list):
+            raise OpenDotaError(
+                f"Cannot build PlayerHeroes for player {account_id}: expected a list, "
+                f"got {type(raw).__name__}"
+            )
+
+        keys = (
+            "hero_id",
+            "last_played",
+            "games",
+            "win",
+            "with_games",
+            "with_win",
+            "against_games",
+            "against_win",
+        )
+        heroes: list[PlayerHero] = []
+        unresolved: set[int] = set()
+        for entry in raw:
+            if not isinstance(entry, dict):
+                raise OpenDotaError(
+                    f"Cannot build PlayerHeroes for player {account_id}: entry is "
+                    f"{type(entry).__name__}, expected an object"
+                )
+            counts: dict[str, int] = {}
+            for key in keys:
+                value = self._normalize_int(entry.get(key))
+                if value is None:
+                    raise OpenDotaError(
+                        f"Cannot build PlayerHeroes for player {account_id}: entry has "
+                        f"no usable {key!r}: {entry!r}"
+                    )
+                counts[key] = value
+            if not (counts["games"] or counts["with_games"] or counts["against_games"]):
+                continue
+            hero = heroes_by_id.get(counts["hero_id"])
+            if hero is None:
+                unresolved.add(counts["hero_id"])
+                continue
+            last_played = counts["last_played"]
+            heroes.append(
+                PlayerHero(
+                    hero=hero,
+                    games=counts["games"],
+                    wins=counts["win"],
+                    with_games=counts["with_games"],
+                    with_wins=counts["with_win"],
+                    against_games=counts["against_games"],
+                    against_wins=counts["against_win"],
+                    last_played=(
+                        datetime.fromtimestamp(last_played, UTC)
+                        if last_played > 0
+                        else None
+                    ),
+                )
+            )
+        heroes.sort(key=lambda h: (-h.games, h.hero.localized_name))
+
+        if unresolved:
+            logger.warning(
+                "Heroes for player %d reference %d hero id(s) missing from the hero "
+                "constants (%s); leaving them out",
+                account_id,
+                len(unresolved),
+                ", ".join(str(i) for i in sorted(unresolved)),
+            )
+
+        return PlayerHeroes(
+            account_id=account_id, heroes=heroes, raw=[dict(e) for e in raw]
         )
 
     def _normalize_player_rank(self, value: Any, account_id: int) -> PlayerRank | None:

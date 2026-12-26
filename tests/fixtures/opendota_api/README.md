@@ -15,6 +15,9 @@ endpoints that are not part of dotaconstants (those live in `../dotaconstants/`)
 | `player_86745912.json` | `GET /api/players/86745912` (Immortal, leaderboard rank, many aliases) | 2026-12-13 |
 | `player_1.json` | `GET /api/players/1` (no rank, MMR, or leaderboard rank) | 2026-12-13 |
 | `player_unknown.json` | `GET /api/players/99999999999` (unknown id: HTTP 200, empty profile, every rank field `null`) | 2026-12-13 |
+| `player_86745912_heroes.json` | `GET /api/players/86745912/heroes` (100+ heroes with games, a tail of zeros) | 2026-12-19 |
+| `player_1_heroes.json` | `GET /api/players/1/heroes` (HTTP 200, every hero present, every count 0) | 2026-12-19 |
+| `player_unknown_heroes.json` | `GET /api/players/99999999999/heroes` (unknown id: same all-zero list) | 2026-12-19 |
 
 Every item id in these files resolves against `../items.json`, which the regression
 test relies on. Point-in-time snapshots, not a live dependency: re-record them, and
