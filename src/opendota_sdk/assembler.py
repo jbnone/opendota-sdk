@@ -43,6 +43,7 @@ from opendota_sdk.models import (
     PlayerHero,
     PlayerHeroes,
     PlayerRank,
+    PlayerWinLoss,
     PopularItem,
 )
 
@@ -722,6 +723,42 @@ class Assembler:
 
         return PlayerHeroes(
             account_id=account_id, heroes=heroes, raw=[dict(e) for e in raw]
+        )
+
+    def normalize_player_win_loss(self, raw: Any, *, account_id: int) -> PlayerWinLoss:
+        """Build a PlayerWinLoss model from a `/players/{account_id}/wl` payload.
+
+        Args:
+            raw: The `/players/{account_id}/wl` payload, `{"win": int, "lose": int}`.
+            account_id: The account the payload was fetched for; it is not repeated in it.
+
+        Returns:
+            The assembled record. An all-zero payload is valid.
+
+        Raises:
+            OpenDotaError: If the payload is not an object, or `win` or `lose` is
+                missing, not an integer, or negative.
+        """
+        if not isinstance(raw, dict):
+            raise OpenDotaError(
+                f"Cannot build PlayerWinLoss for player {account_id}: expected an "
+                f"object, got {type(raw).__name__}"
+            )
+        counts: dict[str, int] = {}
+        for key in ("win", "lose"):
+            value = raw.get(key)
+            number = None if isinstance(value, bool) else self._normalize_int(value)
+            if number is None or number < 0:
+                raise OpenDotaError(
+                    f"Cannot build PlayerWinLoss for player {account_id}: {key!r} is "
+                    f"{value!r}, expected a non-negative integer"
+                )
+            counts[key] = number
+        return PlayerWinLoss(
+            account_id=account_id,
+            wins=counts["win"],
+            losses=counts["lose"],
+            raw=dict(raw),
         )
 
     def _normalize_player_rank(self, value: Any, account_id: int) -> PlayerRank | None:

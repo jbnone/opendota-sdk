@@ -49,6 +49,7 @@ from opendota_sdk.models import (
     PlayerHero,
     PlayerHeroes,
     PlayerRank,
+    PlayerWinLoss,
     PopularItem,
 )
 
@@ -93,6 +94,7 @@ __all__ = [
     "PlayerHeroes",
     "PlayerMedal",
     "PlayerRank",
+    "PlayerWinLoss",
     "PopularItem",
     "RateLimitError",
     "ResponseDecodeError",

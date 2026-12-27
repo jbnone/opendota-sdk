@@ -70,6 +70,8 @@ Implemented today:
   one endpoint and nothing else (§6.6)
 - `Player.get_heroes()` returning `PlayerHeroes`, a player's games and wins per hero with every
   hero id resolved to a `Hero` — the sixth relationship method and the first on `Player` (§6.6)
+- `Player.get_win_loss()` returning `PlayerWinLoss`, a player's overall wins and losses with
+  derived `games`/`win_rate` — the seventh relationship method and the second on `Player` (§6.6)
 - `OpenDotaAsyncClient.clear_live_data()`, the explicit way to drop cached live data (§2.3)
 - typed `Item`, `Hero`, `HeroStats`, `HeroItemPopularity`, `HeroMatchups`, and `HeroBenchmarks`
   models
@@ -80,13 +82,13 @@ Implemented today:
 
 Planned but not implemented yet:
 
-- player domain objects beyond `get_player()` and `Player.get_heroes()` (every other
+- player domain objects beyond `get_player()`, `Player.get_heroes()` and `Player.get_win_loss()` (every other
   `/players/*` endpoint, `/search`)
 - match domain objects
 - service-per-resource architecture
 - session container abstraction
 - relationship navigation beyond the four hand-written `Hero` methods, `Item.get_components()`,
-  and `Player.get_heroes()` — no descriptor, query, or resource-graph machinery exists, and none should be added
+  `Player.get_heroes()` and `Player.get_win_loss()` — no descriptor, query, or resource-graph machinery exists, and none should be added
   speculatively (§6.2, §11)
 
 When writing code or instructions, be explicit about whether something is **current** or **target architecture**.
@@ -161,7 +163,7 @@ This principle is strongest today in the item flow and should guide future work.
 Domain objects that need network access expose it as an async method — `Hero.get_stats()`,
 `Hero.get_item_popularity()`, `Hero.get_matchups()`, and `Hero.get_benchmarks()` are the four on
 `Hero` (§6.2–§6.5), `Item.get_components()` is the fifth (§5.5), and `Player.get_heroes()` the
-sixth (§6.6).
+sixth and `Player.get_win_loss()` the seventh (§6.6).
 
 ### 3.3 Internal Enrichment
 
@@ -207,7 +209,7 @@ Public exports should be limited to stable, user-facing types such as:
   `get_item()` (§5.4), `HeroBenchmarks` (with `HeroBenchmark` and
   `BenchmarkPoint`), and `BenchmarkMetric`, which callers pass to `HeroBenchmarks.get()` (§6.5),
   and `Player` (with `PlayerRank`, `PlayerAlias`, and the `PlayerMedal` enum `PlayerRank.medal`
-  hands to callers), `PlayerHeroes` (with `PlayerHero`) (§6.6)
+  hands to callers), `PlayerHeroes` (with `PlayerHero`), `PlayerWinLoss` (§6.6)
 
 The ambient-client helpers in `_context.py` are **not** exported: `active_client()`, `bind_client()`,
 and `unbind_client()` are internal. Users reach them through `async with client` or
@@ -644,6 +646,25 @@ Shape and decisions:
 - the query filters (`limit`, `win`, `hero_id`, …) are not exposed.
 - tests: `test_player_heroes.py`.
 
+`GET /players/{account_id}/wl` returns `{"win": int, "lose": int}`. Verified live (three payloads
+recorded in `tests/fixtures/opendota_api/`) and in OpenDota's source (`getPlayerWinLoss` in
+`svc/util/buildPlayer.ts`, `upsertPlayerCaches` in `svc/util/insert.ts`):
+
+- it counts rows of ClickHouse `player_caches` for the account, a win being
+  `(player_slot < 128) = radiant_win`. `upsertPlayerCaches` writes a row for every non-anonymous
+  player of every inserted match, so this is every match OpenDota stored for the player in any
+  lobby or mode, not pro-league only. The docs only say "Win/Loss count".
+- an **unknown, invalid, or private-history account is HTTP 200 with `{win: 0, lose: 0}`**, so a
+  zero can mean "private" as well as "no games"; `PlayerWinLoss.is_empty` (zero games) is how
+  callers tell, and the docstring says it cannot say which.
+- `PlayerWinLoss(account_id, wins, losses, raw)` is frozen, with `games`, `win_rate` (`None` at
+  zero games), and `is_empty`. `losses` is named in full although the key is `lose`. A missing,
+  non-integer, boolean, or negative `win`/`lose` raises `OpenDotaError`.
+- **no join, no cache, no lock**, as `get_player()`: `_get_player_win_loss()` is private, one DEBUG
+  line per fetch, and `Player.get_win_loss()` is a one-line delegation through the ambient client
+  (§6.2). The query filters are not exposed.
+- tests: `test_player_win_loss.py`.
+
 ---
 
 ## 7. Future Architecture Direction
@@ -657,7 +678,7 @@ If future work introduces:
 - `MatchService`
 - `HeroService`
 - further domain objects that own async relationship methods, beyond the four on `Hero` (§6.2–§6.5),
-  `Item.get_components()` (§5.5), and `Player.get_heroes()` (§6.6)
+  `Item.get_components()` (§5.5), and `Player.get_heroes()` and `Player.get_win_loss()` (§6.6)
 
 then that work should be introduced deliberately, with tests and updated docs, rather than implied by the instructions file alone.
 
@@ -835,6 +856,9 @@ Existing coverage includes:
 - player heroes: assembly, dropped and unresolved entries with `caplog`, recorded payloads
   including the all-zero unknown id, no caching, `Player.get_heroes()` delegation and the
   unbound-client error (`test_player_heroes.py`)
+- player win/loss: assembly, malformed payloads, recorded payloads including the unknown id, no
+  caching, its DEBUG line, and `Player.get_win_loss()` delegation and the unbound-client error
+  (`test_player_win_loss.py`)
 - ambient client binding and `Hero.get_stats()` (`test_context.py`), including nesting, the
   unbound-client error, and the gather-collapses-to-one-request property
 - async client behavior
@@ -907,7 +931,7 @@ Ask:
 - `Item`, `Hero`, `ItemAbility`, `HeroAbility`, `HeroTalent`, `HeroStats`, `HeroBracketStats`,
   `HeroItemPopularity`, `PopularItem`, `HeroMatchups`, `HeroMatchup`, `HeroBenchmarks`,
   `HeroBenchmark`, `BenchmarkPoint`, `Player`, `PlayerRank`, `PlayerAlias`, `PlayerHeroes`,
-  `PlayerHero`, and `Attribute` are all
+  `PlayerHero`, `PlayerWinLoss`, and `Attribute` are all
   `frozen=True` — a
   deliberate decision (nothing in the codebase mutated a constructed instance, verified before freezing).
   Note this only blocks reassigning a field; it does not make nested `list`/`dict` fields (e.g. `raw`,
@@ -1004,7 +1028,7 @@ When editing this project, do not introduce instruction drift in these areas:
 - do not reintroduce a `ConstantsRegistry`/`constants.py`-style raw-cache layer without a concrete
   need — it was removed for being a redundant cache with no consumer beyond the client itself
 - do not claim match domain objects exist until they do, and do not describe the players domain
-  as more than `get_player()`, `Player.get_heroes()`, and their models (§6.6)
+  as more than `get_player()`, `Player.get_heroes()`, `Player.get_win_loss()`, and their models (§6.6)
 - do not re-add `Assembler.list_heroes()` for symmetry with `list_items()`/`list_hero_stats()`. It was
   removed because it could not do its job: it dropped `abilities_by_name`, so every hero it built got
   ability *stubs* (`"antimage_blink"` → `"Antimage Blink"`, no description, behaviors, mana cost, or
@@ -1144,7 +1168,7 @@ data they would otherwise fetch and join by hand.
 
 The universe of endpoints is OpenDota's OpenAPI spec at `https://api.opendota.com/api`: 55
 paths in October 2026. The SDK covers `/heroes`, `/heroStats`, `/heroes/{id}/itemPopularity`,
-`/heroes/{id}/matchups`, `/benchmarks`, `/players/{account_id}`, `/players/{account_id}/heroes`, and the five `/constants/*` files the hero and item flows join.
+`/heroes/{id}/matchups`, `/benchmarks`, `/players/{account_id}`, `/players/{account_id}/heroes`, `/players/{account_id}/wl`, and the five `/constants/*` files the hero and item flows join.
 
 **Model what you return.** A proposal never hands callers bare ids for an entity the SDK
 does not model: `/heroes/{id}/players` returns player account ids, so `Hero.get_players()`
