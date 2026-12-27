@@ -23,6 +23,7 @@ from opendota_sdk.models import (
     Item,
     Player,
     PlayerHeroes,
+    PlayerWinLoss,
 )
 
 logger = logging.getLogger(__name__)
@@ -604,6 +605,35 @@ class OpenDotaAsyncClient:
             "Loaded %d played heroes for player %d in %.2fs; not cached",
             len(result.heroes),
             account_id,
+            time.perf_counter() - started,
+        )
+        return result
+
+    async def _get_player_win_loss(self, *, account_id: int) -> PlayerWinLoss:
+        """Fetch a player's overall record; the fetch behind `Player.get_win_loss()`.
+
+        Private per AGENTS.md §3.6: callers reach it through `Player.get_win_loss()`.
+        Fetches `/players/{account_id}/wl` once per call. Nothing is cached, like
+        `get_player()`: a cache keyed by account id would grow without bound.
+
+        Args:
+            account_id: The player's account id.
+
+        Returns:
+            The record. OpenDota answers an unknown, private, or invalid account with
+            zero wins and losses rather than an error, so check `PlayerWinLoss.is_empty`.
+
+        Raises:
+            OpenDotaError: If the request fails or the payload is malformed.
+        """
+        started = time.perf_counter()
+        raw = await self._get(f"/players/{account_id}/wl")
+        result = self._assembler.normalize_player_win_loss(raw, account_id=account_id)
+        logger.debug(
+            "Loaded win/loss for player %d (%d wins, %d losses) in %.2fs; not cached",
+            account_id,
+            result.wins,
+            result.losses,
             time.perf_counter() - started,
         )
         return result

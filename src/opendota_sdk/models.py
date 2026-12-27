@@ -895,6 +895,71 @@ class Player:
         """
         return await active_client()._get_player_heroes(account_id=self.account_id)
 
+    async def get_win_loss(self) -> "PlayerWinLoss":
+        """Fetch this player's overall wins and losses, via the active client.
+
+        Uses the client bound to the current context. Nothing is cached, like
+        `get_player()`: every call is one request.
+
+        Returns:
+            The player's overall record.
+
+        Raises:
+            OpenDotaError: If no client is active, i.e. this is called outside
+                `async with OpenDotaAsyncClient()` and without `client.activate()`.
+        """
+        return await active_client()._get_player_win_loss(account_id=self.account_id)
+
+
+@dataclass(frozen=True)
+class PlayerWinLoss:
+    """A player's overall wins and losses, from `GET /players/{account_id}/wl`.
+
+    The counts cover every match OpenDota has stored for the player, in any lobby or
+    game mode, not only pro-league games. A win is a match where the player's team won.
+    OpenDota answers an unknown account, an invalid one, and a player whose match
+    history is private with HTTP 200 and zero wins and losses, so a zero record can mean
+    either "no games" or "private history"; check `is_empty`. No query filters are used.
+
+    Attributes:
+        account_id: The account id the record was fetched for.
+        wins: Matches the player's team won.
+        losses: Matches the player's team lost (the API calls this key `lose`).
+        raw: The original payload.
+    """
+
+    account_id: int
+    wins: int
+    losses: int
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def games(self) -> int:
+        """Wins plus losses.
+
+        Returns:
+            The number of matches counted.
+        """
+        return self.wins + self.losses
+
+    @property
+    def win_rate(self) -> float | None:
+        """Wins as a fraction of all counted matches.
+
+        Returns:
+            A value in `[0.0, 1.0]`, or `None` when `games` is zero.
+        """
+        return self.wins / self.games if self.games else None
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether OpenDota counted no matches for this account.
+
+        Returns:
+            `True` when `games` is zero. That can mean no games or private history.
+        """
+        return self.games == 0
+
 
 @dataclass(frozen=True)
 class PlayerHero:
