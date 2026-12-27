@@ -36,19 +36,11 @@
     },
     {
       "matchManagers": ["github-actions"],
-      "matchPackageNames": ["!anthropics/claude-code-action"],
       "commitMessagePrefix": "ci:",
       "schedule": ["before 4am on saturday"],
       "automerge": true,
       "platformAutomerge": true,
       "addLabels": ["automerge"]
-    },
-    {
-      "description": "No automerge: this action's updates have twice changed defaults the agent workflows rely on. Read its release notes first (AGENTS.md section 15).",
-      "matchManagers": ["github-actions"],
-      "matchPackageNames": ["anthropics/claude-code-action"],
-      "commitMessagePrefix": "ci:",
-      "schedule": ["before 4am on saturday"]
     },
     {
       "matchManagers": ["custom.regex"],

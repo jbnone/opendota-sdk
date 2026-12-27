@@ -16,10 +16,7 @@ the source the claim came from.
 
 - **Read every changed file in full**, including `AGENTS.md`, docs pages,
   `mkdocs.yml`, fixtures, and tests. Start from `gh pr diff --name-only` and
-  account for each file in your summary. The working copy of `AGENTS.md` is
-  the base branch's, not the PR's: the action restores it before you start.
-  Use it as the rubric, and read what the PR changes in it from
-  `gh pr diff` or `.claude-pr/AGENTS.md`.
+  account for each file in your summary.
 - **Verify every factual claim about OpenDota data yourself**: what a count
   samples, which matches a table holds, what an endpoint returns for an
   unknown id. Check it against the recorded fixtures and against OpenDota's
