@@ -41,7 +41,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
-    "pytest-asyncio==1.4.1.post1",
+    "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
     "ruff==0.16.10",
     "ty==0.0.115",
@@ -65,7 +65,7 @@ docs = [
     # as a plain pre-build step instead). Deliberately minimal: both of those two
     # packages' latest releases pull in a dependency ("properdocs") that isn't wanted
     # here, so the clean fix is not depending on either package at all.
-    "mkdocstrings-python==2.0.11",
+    "mkdocstrings-python==2.0.12",
 ]
 
 [tool.coverage.run]
