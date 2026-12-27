@@ -46,6 +46,8 @@ from opendota_sdk.models import (
     ItemTargetType,
     Player,
     PlayerAlias,
+    PlayerHero,
+    PlayerHeroes,
     PlayerRank,
     PopularItem,
 )
@@ -87,6 +89,8 @@ __all__ = [
     "OpenDotaError",
     "Player",
     "PlayerAlias",
+    "PlayerHero",
+    "PlayerHeroes",
     "PlayerMedal",
     "PlayerRank",
     "PopularItem",

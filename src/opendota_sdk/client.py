@@ -22,6 +22,7 @@ from opendota_sdk.models import (
     HeroStats,
     Item,
     Player,
+    PlayerHeroes,
 )
 
 logger = logging.getLogger(__name__)
@@ -572,6 +573,40 @@ class OpenDotaAsyncClient:
             time.perf_counter() - started,
         )
         return player
+
+    async def _get_player_heroes(self, *, account_id: int) -> PlayerHeroes:
+        """Fetch a player's hero record; the fetch behind `Player.get_heroes()`.
+
+        Private per AGENTS.md §3.6: callers reach it through `Player.get_heroes()`.
+        Fetches `/players/{account_id}/heroes` alongside the hero constants (via
+        `get_heroes()`, fetched at most once per client). Nothing is cached, like
+        `get_player()`: a cache keyed by account id would grow without bound.
+
+        Args:
+            account_id: The player's account id.
+
+        Returns:
+            The record. OpenDota answers an unknown, private, or invalid account with
+            every count zero rather than an error, so check `PlayerHeroes.is_empty`.
+
+        Raises:
+            OpenDotaError: If a request fails or the payload is malformed.
+        """
+        started = time.perf_counter()
+        raw, _ = await asyncio.gather(
+            self._get(f"/players/{account_id}/heroes"),
+            self.get_heroes(),
+        )
+        result = self._assembler.normalize_player_heroes(
+            raw, account_id=account_id, heroes_by_id=self._heroes_by_id
+        )
+        logger.debug(
+            "Loaded %d played heroes for player %d in %.2fs; not cached",
+            len(result.heroes),
+            account_id,
+            time.perf_counter() - started,
+        )
+        return result
 
     async def get_items(self) -> list[Item]:
         """Fetch every item as a typed `Item`, cached per client.
