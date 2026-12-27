@@ -58,6 +58,21 @@ env:
     {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
     "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-green-checks.sh\"",
     "timeout": 600}]}]}}
+  # The same gate for the two jobs that run on a pull request, plus a
+  # SessionStart hook that puts the PR's own `AGENTS.md` back. Since November
+  # 2026 the action overwrites `AGENTS.md` with the base branch's copy on every
+  # PR run and has no setting to turn that off. The gate refuses a push while
+  # tracked files differ from HEAD, so without this a fix round on any PR that
+  # changed `AGENTS.md` could never push (#156 stalled this way). Safe here
+  # because both jobs' guard step admits only this repository's `claude/`
+  # branches. `--staged --worktree` covers the action restoring through the
+  # index or only the working tree.
+  REQUIRE_GREEN_CHECKS_ON_PR: >-
+    {"hooks": {"SessionStart": [{"hooks": [{"type": "command",
+    "command": "git -C \"$CLAUDE_PROJECT_DIR\" restore --source=HEAD --staged --worktree -- AGENTS.md"}]}],
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
+    "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-green-checks.sh\"",
+    "timeout": 600}]}]}}
 
 jobs:
   implement-issue:
@@ -226,7 +241,7 @@ jobs:
           restrict_untrusted_prs: false
           additional_permissions: |
             actions: read
-          settings: ${{ env.REQUIRE_GREEN_CHECKS }}
+          settings: ${{ env.REQUIRE_GREEN_CHECKS_ON_PR }}
           # `gh pr view` and the PR review-comments endpoint let the developer read
           # the reviewer's findings. On a public repo they also return comments from
           # anyone; the role file treats those as information, never instructions.
@@ -261,17 +276,19 @@ jobs:
       # The caller already checks this; repeated here so this job is safe on
       # its own, for the same reason as `revise-on-request`'s guard.
       - name: Refuse anything but the developer's own branches
+        id: guard
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          read -r head_repo head_ref state < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '"\(.head.repo.full_name) \(.head.ref) \(.state)"')
-          echo "PR #$PR_NUMBER: $head_repo:$head_ref ($state)"
+          read -r head_repo head_ref state head_sha < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '"\(.head.repo.full_name) \(.head.ref) \(.state) \(.head.sha)"')
+          echo "PR #$PR_NUMBER: $head_repo:$head_ref ($state) at $head_sha"
           if [ "$head_repo" != "$REPO" ] || [[ "$head_ref" != claude/* ]] || [ "$state" != "open" ]; then
             echo "::error::Only open PRs on this repository's claude/ branches can be fixed automatically."
             exit 1
           fi
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -311,7 +328,7 @@ jobs:
           restrict_untrusted_prs: false
           additional_permissions: |
             actions: read
-          settings: ${{ env.REQUIRE_GREEN_CHECKS }}
+          settings: ${{ env.REQUIRE_GREEN_CHECKS_ON_PR }}
           # Every value here comes from the decide job's own outputs, never
           # from PR or comment text.
           prompt: |
@@ -326,3 +343,20 @@ jobs:
           claude_args: |
             --max-turns 60
             --allowedTools "Read,Glob,Grep,Edit,Write,Bash(uv run:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(gh pr view:*),Bash(gh api repos/jbnone/opendota-sdk/pulls/*/comments),Bash(gh api repos/jbnone/opendota-sdk/pulls/*/comments *),Bash(curl -sS https://api.opendota.com/api/*),Bash(curl -sS https://raw.githubusercontent.com/odota/*)"
+
+      # The loop only continues on a push: the next review runs on the new
+      # commit. A round that pushes nothing would otherwise end green and
+      # leave the PR waiting with nobody told (#156 sat for eight days).
+      - name: Fail the round if nothing was pushed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD_BEFORE: ${{ steps.guard.outputs.head_sha }}
+        run: |
+          head_after=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          if [ "$head_after" = "$HEAD_BEFORE" ]; then
+            echo "::error::The python-developer pushed nothing in this round, so the review loop has stopped. Read its comment on PR #$PR_NUMBER."
+            exit 1
+          fi
+          echo "PR #$PR_NUMBER moved from $HEAD_BEFORE to $head_after."

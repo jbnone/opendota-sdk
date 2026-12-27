@@ -1284,7 +1284,8 @@ What `ci.yml` does per trigger:
   an import smoke test of the wheel in a clean environment
 - TestPyPI on every push to `main` is a deliberate health check of the publishing path
   (OIDC trust, the publish action, metadata acceptance). Renovate automerges action
-  updates, so a broken publish shows up the same day rather than on release day.
+  updates (all but the Claude Code Action, §15), so a broken publish shows up the same day
+  rather than on release day.
   `skip-existing` covers re-runs, which keep their run number. On tags it runs in
   parallel with PyPI rather than gating it, so a TestPyPI outage cannot block a release;
   a failure there still turns the run red
@@ -1478,10 +1479,24 @@ the first proposal that needs design, most likely the first issue in a new domai
 Labels: `proposal` (groomer output, nothing runs), `needs-design` (architect, planned),
 `design-approved` and `approved` (`implement-issue`). The action restores `.claude/` and
 `CLAUDE.md` from the base branch when it runs on a PR, so a PR cannot rewrite a role file
-or the check gate's script. `AGENTS.md` is **not** on that restored list: a PR can edit the
-rubric the reviewer reads. That is acceptable only because the reviewer cannot edit or push,
-the loop is capped, and the owner still reviews the `AGENTS.md` diff itself before merging;
-do not give `review-pull-request` write tools.
+or the check gate's script. Since November 2026 (upstream #2059) `AGENTS.md` is restored too,
+with the PR's copy kept at `.claude-pr/AGENTS.md`, so the reviewer's rubric is the base
+branch's and it reads the PR's `AGENTS.md` changes from the diff. The developer needs the PR's
+copy back: the check gate refuses a push while tracked files differ from HEAD, so
+`revise-on-request` and `fix-review-findings` run a SessionStart hook
+(`REQUIRE_GREEN_CHECKS_ON_PR`) that restores `AGENTS.md` from HEAD. Without it no fix round
+can push on a PR that changed `AGENTS.md`, which is how #156 stalled. Do not add that hook
+to `review-pull-request`, and do not give that job write tools: the reviewer judging a PR
+by the base branch's rubric is the point.
+
+A fix round that pushes nothing fails: `fix-review-findings` ends with a step that compares
+the PR head before and after. The loop only continues on a push, so a round that ended green
+without one left #156 waiting eight days with nobody told.
+
+Renovate does not automerge `anthropics/claude-code-action` (`renovate.json`); every other
+action still automerges. Its updates changed defaults these workflows rely on twice, both
+silently: v1.0.273 (gates 7 and 8) and the `AGENTS.md` restore above. Read the release notes
+before merging its bump, and check them against this section.
 
 ---
 
