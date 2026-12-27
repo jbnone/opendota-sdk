@@ -160,7 +160,8 @@ This principle is strongest today in the item flow and should guide future work.
 
 Domain objects that need network access expose it as an async method — `Hero.get_stats()`,
 `Hero.get_item_popularity()`, `Hero.get_matchups()`, and `Hero.get_benchmarks()` are the four on
-`Hero` (§6.2–§6.5), and `Item.get_components()` is the fifth (§5.5).
+`Hero` (§6.2–§6.5), `Item.get_components()` is the fifth (§5.5), and `Player.get_heroes()` the
+sixth (§6.6).
 
 ### 3.3 Internal Enrichment
 
@@ -625,9 +626,11 @@ Shape and decisions:
   `[]`; `PlayerHeroes.is_empty` (no hero with a game in any role) is how callers tell.
 - `games`/`win` count matches the player played the hero; `with_*` the hero on the player's team
   played by someone else; `against_*` on the other team. A win in `with_*`/`against_*` is a win for
-  the player's team. `with_*`/`against_*` read the `heroes` column, which only `api` and
-  `reconcile` inserts set, so they may undercount; the docstrings say so. The docs only say
-  "Heroes played". `last_played` is a Unix timestamp, `0` when never, which becomes `None`.
+  the player's team. **Every count, `games`/`win` and `last_played` included, is computed from
+  the `heroes` column** (`countIf(same_team AND is_self)` over its entries), which only `api`
+  and `reconcile` inserts set, so all of them may undercount and a match stored without it adds
+  to none; the docstrings say so, and `test_docstrings_say_every_count_may_undercount` pins it.
+  An earlier draft said only `with_*`/`against_*` could. The docs only say "Heroes played". `last_played` is a Unix timestamp, `0` when never, which becomes `None`.
 - `PlayerHero(hero, games, wins, with_games, with_wins, against_games, against_wins,
   last_played)` with `win_rate`/`with_win_rate`/`against_win_rate` (`None` at zero games) and
   `PlayerHeroes(account_id, heroes, raw)` with `get()` and `is_empty`, all frozen. Heroes with
@@ -653,8 +656,8 @@ If future work introduces:
 - `PlayerService`
 - `MatchService`
 - `HeroService`
-- further domain objects that own async relationship methods, beyond the four on `Hero` (§6.2–§6.5)
-  and `Item.get_components()` (§5.5)
+- further domain objects that own async relationship methods, beyond the four on `Hero` (§6.2–§6.5),
+  `Item.get_components()` (§5.5), and `Player.get_heroes()` (§6.6)
 
 then that work should be introduced deliberately, with tests and updated docs, rather than implied by the instructions file alone.
 
@@ -903,7 +906,8 @@ Ask:
 - if a model is meant to represent static game data, consider immutability deliberately, but do not change mutability casually without checking current usage
 - `Item`, `Hero`, `ItemAbility`, `HeroAbility`, `HeroTalent`, `HeroStats`, `HeroBracketStats`,
   `HeroItemPopularity`, `PopularItem`, `HeroMatchups`, `HeroMatchup`, `HeroBenchmarks`,
-  `HeroBenchmark`, `BenchmarkPoint`, `Player`, `PlayerRank`, `PlayerAlias`, and `Attribute` are all
+  `HeroBenchmark`, `BenchmarkPoint`, `Player`, `PlayerRank`, `PlayerAlias`, `PlayerHeroes`,
+  `PlayerHero`, and `Attribute` are all
   `frozen=True` — a
   deliberate decision (nothing in the codebase mutated a constructed instance, verified before freezing).
   Note this only blocks reassigning a field; it does not make nested `list`/`dict` fields (e.g. `raw`,

@@ -903,9 +903,12 @@ class PlayerHero:
     `games` and `wins` count matches where the player played the hero. `with_games`
     counts matches where the hero was on the player's team but played by someone else,
     `against_games` matches where it was on the other team; in `with_wins` and
-    `against_wins` a win is a win for the player's team. The `with_*` and `against_*`
-    counts read a column OpenDota only sets for some insert paths, so they may undercount
-    matches that were added another way.
+    `against_wins` a win is a win for the player's team.
+
+    Every count may undercount, `games` and `wins` included, and `last_played` may be
+    too early: OpenDota derives them all from per-match hero data that it only stores
+    for some of the ways a match reaches it. A match stored without that data adds to
+    none of them, so treat `games` as a lower bound, not the player's exact total.
 
     Attributes:
         hero: The hero.
@@ -963,7 +966,8 @@ class PlayerHeroes:
     heroes never seen, and the same all-zero list for unknown, private, or invalid
     accounts, so an empty result is not an error; check `is_empty`. Heroes with no games
     as the player, as a teammate, or as an opponent are left out of `heroes` and survive
-    in `raw`.
+    in `raw`. The counts may undercount (see `PlayerHero`), so a hero missing from
+    `heroes` may still have been played.
 
     Sorted most games first, ties by the hero's localized name.
 

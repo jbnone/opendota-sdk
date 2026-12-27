@@ -11,7 +11,7 @@ import pytest
 
 from opendota_sdk import HeroName, OpenDotaAsyncClient, OpenDotaError
 from opendota_sdk.assembler import Assembler
-from opendota_sdk.models import Hero, Player
+from opendota_sdk.models import Hero, Player, PlayerHero, PlayerHeroes
 
 API_FIXTURES = Path(__file__).parent / "fixtures" / "opendota_api"
 _HERO_NAMES = {1: "Anti-Mage", 2: "Axe", 3: "Bane", 4: "Bloodseeker"}
@@ -367,3 +367,13 @@ async def test_player_get_heroes_delegates_to_active_client():
 
     assert result == "sentinel"
     client._get_player_heroes.assert_awaited_once_with(account_id=7)
+
+
+def test_docstrings_say_every_count_may_undercount() -> None:
+    # OpenDota computes games, wins and last_played from the same per-match hero
+    # data as the with/against counts, so none of them is an exact tally. An
+    # earlier docstring said only the with/against counts could undercount.
+    doc = " ".join((PlayerHero.__doc__ or "").split())
+    assert "Every count may undercount, `games` and `wins` included" in doc
+    assert "lower bound" in doc
+    assert "may undercount" in " ".join((PlayerHeroes.__doc__ or "").split())
